@@ -23,6 +23,19 @@ def load_create_handoff_module():
     return module
 
 
+def complete(module, result):
+    folder = Path(result["handoff_dir"])
+    for stem in module.DOCUMENTS:
+        (folder / (stem + ".md")).write_text("No pending work. 无 TODO。", encoding="utf-8")
+    path = folder / "review.json"
+    review = json.loads(path.read_text(encoding="utf8"))
+    review.update(state="complete", scope="only this project", verification="checked files",
+                  lineage_note="new or explicit parent", next_action="none", coverage_note="manual review")
+    path.write_text(json.dumps(review), encoding="utf8")
+    module.inspect_snapshot(folder, publish=True)
+    return folder
+
+
 class CreateHandoffTests(unittest.TestCase):
     def test_generated_resume_instructions_include_active_profile(self):
         module = load_create_handoff_module()
@@ -49,6 +62,7 @@ class CreateHandoffTests(unittest.TestCase):
                         refresh_protocol=False,
                     )
                 )
+                complete(module, result)
             finally:
                 if old_home is None:
                     os.environ.pop("SESSION_HANDOFF_HOME", None)
@@ -94,6 +108,7 @@ class CreateHandoffTests(unittest.TestCase):
                         refresh_protocol=False,
                     )
                 )
+                complete(module, first)
                 second = module.create_handoff(
                     Namespace(
                         agent="codex",
@@ -106,6 +121,7 @@ class CreateHandoffTests(unittest.TestCase):
                         refresh_protocol=False,
                     )
                 )
+                complete(module, second)
             finally:
                 if old_home is None:
                     os.environ.pop("SESSION_HANDOFF_HOME", None)
@@ -162,7 +178,7 @@ class CreateHandoffTests(unittest.TestCase):
             old_home = os.environ.get("SESSION_HANDOFF_HOME")
             os.environ["SESSION_HANDOFF_HOME"] = str(handoff_home)
             try:
-                module.create_handoff(
+                result = module.create_handoff(
                     Namespace(
                         agent="codex",
                         project_root=str(project_root),
@@ -174,6 +190,7 @@ class CreateHandoffTests(unittest.TestCase):
                         refresh_protocol=False,
                     )
                 )
+                complete(module, result)
             finally:
                 if old_home is None:
                     os.environ.pop("SESSION_HANDOFF_HOME", None)

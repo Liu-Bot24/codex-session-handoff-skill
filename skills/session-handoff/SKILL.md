@@ -1,89 +1,34 @@
 ---
 name: session-handoff
-description: 用于明确要求创建 AI 会话交接的场景：迁移当前 session、做会话交接、创建/生成交接快照、生成交接文档，或准备给新 session 使用的交接提示词。Creates local AI session handoff snapshots for code projects and general long-running work.
+description: 用户明确要求迁移会话、生成交接快照、给下一会话准备提示词，或明确指定交接目录要求恢复时使用。支持代码与长期非代码任务。
 ---
 
-# session-handoff
+# 会话交接
 
-Create AI session handoff snapshots in a local handoff folder, not in the project directory.
+目标是让下一会话从正确的位置继续，保留用户已经讲清楚的背景、边界和最新决定。
 
-## Defaults
+## 创建
 
-- Handoff folder: `$SESSION_HANDOFF_HOME`, or `~/.handoffs` if unset.
-- Do not write handoff files into the project directory by default.
-- Each handoff is a new directory under the handoff folder.
-- Resume rules live in the handoff folder's `protocol/` directory.
-- Per-session state lives only in the generated handoff directory.
-- Plaintext secrets are never written by default.
+1. 以当前会话为主，回看用户纠正过的判断、例外、一次性条件、撤回的决定和最近有效指令。从用户的原话确认谁可以做什么、何时需要再征得同意。核对前次交接、其他会话的依赖和产物。成组的参考资料逐项保留入口，按原有标准继续的任务写清可核对的样例。
+2. 用 Python 3 运行技能目录下的脚本。草稿默认保存在 `~/.handoffs`，可用 `SESSION_HANDOFF_HOME` 指定。
 
-## Create A Handoff
-
-When the user explicitly asks to migrate the current session, create a handoff, write handoff documents, or prepare a new-session prompt:
-
-1. Run the creation script:
-
-```bash
-python3 "${CODEX_HOME:-$HOME/.codex}/skills/session-handoff/scripts/create_handoff.py" \
-  --agent codex \
-  --project-root "$PWD" \
-  --title "<short human-readable title>"
+```text
+python scripts/create_handoff.py --project-root "<工作目录>" --title "<简短标题>" --json
 ```
 
-Use `--profile code` for a code project, `--profile general` for non-code work, or omit it to auto-detect.
-If the host exposes a stable session id, pass it with `--session-id`.
-If the current session resumed from an existing handoff, pass that handoff's `lineage_id` and `handoff_id`:
+有会话 ID 时加 `--session-id`。接续既有快照时加 `--parent-handoff-id`，合并参考资料时逐个加 `--source-handoff-id`。按实际来源确定关系。独立任务引用了旧资料时用 `--independent-reason` 说明。代码或通用任务可用 `--profile code` 或 `--profile general` 覆盖自动判断。
 
-```bash
---lineage-id "<lineage_id>" --parent-handoff-id "<handoff_id>"
+有 Codex 会话 ID 时默认只读核对该会话的用户索引与本地记录。按 `review.json` 的时间范围和来源检查遗漏，回看重要轮次的上下文。标签仅作提醒，按原意判断。手工回顾用 `--manual-review`，提供脱敏消息用 `--review-input -`。
+
+3. 按选定的 `references/profiles/` 规则只读核实。填写草稿里各文件的提示，每项信息只写一处，其他地方用引用。保留适用范围、证据位置和失效条件。凭据仅写安全引用，敏感材料按 `references/protocol/SECRET_TRANSFER_PROTOCOL.md` 处理。
+4. 按 [审阅说明](references/review.md) 补齐 `review.json`。只读交接包，试着回答目标、现行决定及理由、受限操作、资料入口、下一步和验收场景。补齐需要回原会话才能回答的内容，标明未查到的证据。核实草稿后新增的决定，再运行：
+
+```text
+python scripts/create_handoff.py --publish "<草稿目录>" --json
 ```
 
-Do not guess parentage from project name alone; omit these flags when starting an independent handoff chain.
+5. 校验成功再把 `next-session-prompt.md` 交给用户。脚本检查材料完整性，语义准确性由交接者核实。
 
-2. Perform only read-only verification before writing content.
+## 接手
 
-For code projects, load `references/profiles/code.md` and capture its required state.
-For non-code work, load `references/profiles/general.md` only if the generic sections are not enough.
-
-3. Fill the generated files in the handoff directory:
-
-- `handoff.md` - current session summary, status, risks, next actions.
-- `brief.md` - stable objective, user preferences, durable context.
-- `ledger.md` - durable work log, decisions, failed attempts.
-- `access.md` - where required credentials, logins, and permissions can be found; no plaintext secrets by default.
-- `secret-decisions.md` - secret transfer decisions and pending user choices.
-- `verification.md` - read-only checks performed and freshness notes.
-
-4. Secret handling:
-
-- Treat direct plaintext values in the chat context as plaintext secrets.
-- Treat obvious temporary `.md` / `.txt` secret storage inside the project as a secret transfer risk.
-- System credential locations such as SSH key paths, keychain items, password manager items, CLI profiles, browser sessions, and normal config paths are safe references; record them without asking to copy plaintext.
-- If plaintext secrets or temporary secret stores must be handed off, create a decision list and ask the user how to transfer them before writing values anywhere.
-- Do not reprint full secret values in the chat. Use labels, purpose, source, and short fingerprints or suffixes.
-
-5. Return the short prompt from `next-session-prompt.md` to the user.
-
-## Manual Restore Reference
-
-The generated `next-session-prompt.md` is self-contained: it tells the new session which resume rules and handoff directory to read. A new session does not need this skill to trigger when the user pastes that prompt.
-
-Use this section only if the user explicitly invokes this skill while providing a concrete handoff directory:
-
-1. Read the resume rules under the handoff folder, usually `<handoff_folder>/protocol/NEW_SESSION_PROTOCOL.md`.
-2. Read the handoff directory's `START_HERE.md` and every file it lists, including `manifest.json`, `handoff.md`, `ledger.md`, `brief.md`, `access.md`, `secret-decisions.md`, and `verification.md`.
-3. Bind the current working directory only after verifying it is the same project or task.
-4. Preserve `lineage_id` and `handoff_id` from `manifest.json` for any later handoff created from this resumed session.
-5. In the first reply, report:
-   - files read,
-   - what the previous session did, summarized from `ledger.md` and checked against `handoff.md`,
-   - whether the current directory is the same project or task,
-   - missing secrets, authorization files, login state, or access,
-   - stale or unverified facts,
-   - blockers,
-   - the next safe action.
-
-## Implementation Notes
-
-- The script installs resume-rule files into the handoff folder if they are missing.
-- The script updates `registry.jsonl` and `index.json` for traceability and latest-handoff lookup.
-- The script creates scaffolds only; Codex is responsible for accurate content based on current verified state.
+读取 `START_HERE.md` 所列文件。可用 `--check "<快照目录>" --json` 只读检查。旧快照按原有材料恢复，新快照选择 verified 版。先核对工作对象和运行中的任务，简报变化、缺口和下一步。按当前授权行动，已停止、待审或已完成的工作保持原状，直到相应条件满足。

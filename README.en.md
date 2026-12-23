@@ -55,17 +55,11 @@ When a session is getting long, ask Codex:
 Use session-handoff to create a handoff for this session.
 ```
 
-Codex will create the handoff snapshot and return a short prompt for the next session.
+Codex starts with a draft. When a session ID is available, it reads the local user message index and transcript for that session to flag corrections, approval requirements and stop requests. Ask for manual review (`--manual-review`) to skip local history access. The reviewer records any gaps in the available history.
 
-The new session will read the generated handoff files and report in its first reply:
+After reviewing decisions and references, Codex runs `--publish` to finalize the snapshot locally. The resume prompt is generated only after validation. Use `--check` for a read-only check. These checks cover completeness and state consistency. Interpreting user intent still requires reviewing the original conversation.
 
-- which handoff files were read
-- what the previous session did
-- whether the current working directory is the same project or task
-- whether access, secrets, authorization files, or login state are missing
-- which information is still unconfirmed or possibly stale
-- current blockers
-- the next safe action
+The next session checks the task, progress, permissions and outstanding verification before reporting next steps. Work that was stopped or awaits approval remains on hold until the relevant conditions are met.
 
 ### Secrets And Credentials
 
